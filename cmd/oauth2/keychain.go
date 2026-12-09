@@ -12,13 +12,11 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"cloudeng.io/aws/awsconfig"
-	"cloudeng.io/aws/awssecretsfs"
+	awscmdutil "cloudeng.io/aws/cmdutil"
 	"cloudeng.io/cmdutil/keys/keyscmd"
 	"cloudeng.io/cmdutil/registry"
 	"cloudeng.io/file"
 	"cloudeng.io/file/localfs"
-	"cloudeng.io/macos/cmdutils"
 	"cloudeng.io/macos/keychain/plugin"
 )
 
@@ -26,7 +24,7 @@ func newKeychainRegistry() *keyscmd.KeychainRegistry {
 	reg := keyscmd.DefaultKeychainRegistry()
 	reg.Register("macos", plugin.NewKeychainFS)
 	reg.Register("linux", linuxKeychainFactory)
-	reg.Register("aws-secrets", awsSecretsKeychainFactory)
+	reg.Register(awscmdutil.KeychainName, awscmdutil.KeychainFactory)
 	reg.Register("file", fileKeychainFactory)
 	return reg
 }
@@ -55,45 +53,18 @@ func withKeychainFS(ctx context.Context, reg *keyscmd.KeychainRegistry, cfg Keyc
 		if err != nil {
 			return ctx, err
 		}
-		ctx = cmdutils.ContextWithReadOnlyKeychainFS(ctx, fs)
-		return cmdutils.ContextWithReadWriteKeychainFS(ctx, fs), nil
+		return keyscmd.ContextWithKeychainFS(ctx, fs, fs), nil
 	case KeychainAWSSecrets:
-		roFS, err := keyscmd.NewKeychainFromRegistry(ctx, reg, backend.String(), cfg.AWS)
-		if err != nil {
-			return ctx, err
-		}
-		rwFS, err := keyscmd.NewKeychainFromRegistry(ctx, reg, backend.String(), cfg.AWS,
-			awssecretsfs.WithAllowCreation(true),
-			awssecretsfs.WithAllowUpdates(true))
-		if err != nil {
-			return ctx, err
-		}
-		ctx = cmdutils.ContextWithReadOnlyKeychainFS(ctx, roFS)
-		return cmdutils.ContextWithReadWriteKeychainFS(ctx, rwFS), nil
+		return awscmdutil.WithKeychainFS(ctx, cfg.AWS)
 	case KeychainFile:
 		fs, err := keyscmd.NewKeychainFromRegistry(ctx, reg, backend.String(), cfg.File)
 		if err != nil {
 			return ctx, err
 		}
-		ctx = cmdutils.ContextWithReadOnlyKeychainFS(ctx, fs)
-		return cmdutils.ContextWithReadWriteKeychainFS(ctx, fs), nil
+		return keyscmd.ContextWithKeychainFS(ctx, fs, fs), nil
 	default:
-		return ctx, fmt.Errorf("unsupported keychain backend %q", cfg.Backend)
+		return ctx, fmt.Errorf("unsupported keychain backend %q", backend)
 	}
-}
-
-func awsSecretsKeychainFactory(ctx context.Context, args ...any) (file.ReadWriteFileFS, error) {
-	var cfg awsconfig.AWSConfig
-	if cfgs := registry.ConvertAnyArgs[awsconfig.AWSConfig](args...); len(cfgs) > 0 {
-		cfg = cfgs[0]
-	}
-	cfg.AWS = true
-	awscfg, err := cfg.Load(ctx)
-	if err != nil {
-		return nil, err
-	}
-	opts := registry.ConvertAnyArgs[awssecretsfs.Option](args...)
-	return awssecretsfs.New(awscfg, opts...), nil
 }
 
 func fileKeychainFactory(_ context.Context, args ...any) (file.ReadWriteFileFS, error) {
@@ -113,31 +84,39 @@ type dirFS struct {
 	dir string
 }
 
-func (d dirFS) resolve(name string) string {
+// resolve returns name unchanged if it is absolute, otherwise it joins
+// it to d.dir. Relative names must remain within d.dir.
+func (d dirFS) resolve(name string) (string, error) {
 	if filepath.IsAbs(name) {
-		return name
+		return name, nil
 	}
-	return filepath.Join(d.dir, name)
+	if !filepath.IsLocal(name) {
+		return "", fmt.Errorf("keychain item %q: relative paths must not escape %q", name, d.dir)
+	}
+	return filepath.Join(d.dir, name), nil
 }
 
 func (d dirFS) ReadFile(name string) ([]byte, error) {
-	return d.ReadWriteFileFS.ReadFile(d.resolve(name))
+	return d.ReadFileCtx(context.Background(), name)
 }
 
 func (d dirFS) ReadFileCtx(ctx context.Context, name string) ([]byte, error) {
-	return d.ReadWriteFileFS.ReadFileCtx(ctx, d.resolve(name))
+	p, err := d.resolve(name)
+	if err != nil {
+		return nil, err
+	}
+	return d.ReadWriteFileFS.ReadFileCtx(ctx, p)
 }
 
 func (d dirFS) WriteFile(name string, data []byte, perm fs.FileMode) error {
-	p := d.resolve(name)
-	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
-		return err
-	}
-	return d.ReadWriteFileFS.WriteFile(p, data, perm)
+	return d.WriteFileCtx(context.Background(), name, data, perm)
 }
 
 func (d dirFS) WriteFileCtx(ctx context.Context, name string, data []byte, perm fs.FileMode) error {
-	p := d.resolve(name)
+	p, err := d.resolve(name)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
 		return err
 	}

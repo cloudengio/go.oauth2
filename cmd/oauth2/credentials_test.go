@@ -15,10 +15,10 @@ import (
 
 	"cloudeng.io/aws/awsconfig"
 	"cloudeng.io/aws/awssecretsfs"
+	awscmdutil "cloudeng.io/aws/cmdutil"
 	"cloudeng.io/cmdutil/keys"
 	"cloudeng.io/cmdutil/keys/keyscmd"
 	"cloudeng.io/file/localfs"
-	"cloudeng.io/macos/cmdutils"
 	"cloudeng.io/security/keys/keychain/keychaintestutil"
 	"cloudeng.io/webapp/webauth/oauth2"
 )
@@ -85,7 +85,7 @@ func TestCredentialsStore_JSONAndYAML(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := keychaintestutil.New()
 			memFS := keychaintestutil.NewFS(p, true)
-			ctx := cmdutils.ContextWithReadWriteKeychainFS(context.Background(), memFS)
+			ctx := keyscmd.ContextWithReadWriteKeychainFS(context.Background(), memFS)
 
 			credPath := writeTestFile(t, tmp, tc.file, tc.content)
 			args := append([]string{"--keychain-item=oauth-creds", "credentials", "store"}, tc.extraFlags...)
@@ -126,7 +126,7 @@ func TestCredentialsStore_UpdateInPlace(t *testing.T) {
 	tmp := t.TempDir()
 	p := keychaintestutil.New()
 	memFS := keychaintestutil.NewFS(p, true)
-	ctx := cmdutils.ContextWithReadWriteKeychainFS(context.Background(), memFS)
+	ctx := keyscmd.ContextWithReadWriteKeychainFS(context.Background(), memFS)
 
 	v1 := writeTestFile(t, tmp, "creds1.json", `{"key_id": "app", "client_id": "id1", "client_secret": "sec1"}`)
 	v2 := writeTestFile(t, tmp, "creds2.json", `{"key_id": "app", "client_id": "id1", "client_secret": "sec2"}`)
@@ -162,7 +162,7 @@ func TestCredentialsStore_ValidationErrors(t *testing.T) {
 	tmp := t.TempDir()
 	p := keychaintestutil.New()
 	memFS := keychaintestutil.NewFS(p, true)
-	ctx := cmdutils.ContextWithReadWriteKeychainFS(context.Background(), memFS)
+	ctx := keyscmd.ContextWithReadWriteKeychainFS(context.Background(), memFS)
 
 	tests := []struct {
 		name    string
@@ -310,7 +310,7 @@ func TestAWSSecretsConfigAndRegistry(t *testing.T) {
 	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(tmp, "nonexistent-aws-creds"))
 
 	reg := newKeychainRegistry()
-	fn := reg.Get("aws-secrets")
+	fn := reg.Get(awscmdutil.KeychainName)
 	if fn == nil {
 		t.Fatal("expected aws-secrets factory to be registered")
 	}

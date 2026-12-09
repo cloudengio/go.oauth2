@@ -12,6 +12,7 @@ import (
 	"cloudeng.io/cmdutil"
 	"cloudeng.io/cmdutil/flags"
 	"cloudeng.io/macos/keychain/plugin"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -52,9 +53,9 @@ func (b KeychainBackend) String() string {
 }
 
 // UnmarshalYAML parses a KeychainBackend from YAML.
-func (b *KeychainBackend) UnmarshalYAML(unmarshal func(any) error) error {
+func (b *KeychainBackend) UnmarshalYAML(node *yaml.Node) error {
 	var s string
-	if err := unmarshal(&s); err != nil {
+	if err := node.Decode(&s); err != nil {
 		return err
 	}
 	var e flags.Enum[KeychainBackend]
@@ -90,10 +91,12 @@ type KeychainConfig struct {
 	File    FileKeychainConfig  `yaml:"file,omitempty" json:"file,omitempty" doc:"local file keychain settings"`
 }
 
-// Validate validates the keychain configuration.
+// Validate validates the keychain configuration against the backend
+// that will actually be used, ie. with KeychainAuto resolved for the
+// current operating system.
 func (k KeychainConfig) Validate() error {
-	if strings.TrimSpace(k.File.Dir) != "" && k.Backend != KeychainFile && k.Backend != KeychainAuto {
-		return fmt.Errorf("keychain.file.dir is only valid with keychain.backend=file or auto")
+	if backend := resolveBackend(k.Backend); strings.TrimSpace(k.File.Dir) != "" && backend != KeychainFile {
+		return fmt.Errorf("keychain.file.dir is only valid with the file backend (resolved backend: %s)", backend)
 	}
 	return nil
 }

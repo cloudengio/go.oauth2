@@ -10,9 +10,9 @@ import (
 	"fmt"
 
 	"cloudeng.io/cmdutil"
+	"cloudeng.io/cmdutil/keys/keyscmd"
 	"cloudeng.io/cmdutil/subcmd"
 	"cloudeng.io/file"
-	"cloudeng.io/macos/cmdutils"
 )
 
 func newLoggerHook(globals *globalFlags) subcmd.PreHook {
@@ -42,14 +42,18 @@ func newKeychainHook(globals *globalFlags) subcmd.PreHook {
 				cfg.Keychain.Item = globals.KeychainItem
 			}
 		}
+		// Re-validate now that flag overrides have been applied; the
+		// config hook only sees the values from the configuration files.
+		if err := cfg.Validate(); err != nil {
+			return ctx, id, postHook, err
+		}
 		ctx = cmdutil.ContextWithValue(ctx, cfg)
 
-		if _, ok := cmdutils.ReadWriteKeychainFSFromContext(ctx); ok {
+		if _, ok := keyscmd.ReadWriteKeychainFSFromContext(ctx); ok {
 			return ctx, id, postHook, nil
 		}
 		if fs, ok := file.ReadWriteFSFromContext(ctx); ok {
-			ctx = cmdutils.ContextWithReadOnlyKeychainFS(ctx, fs)
-			ctx = cmdutils.ContextWithReadWriteKeychainFS(ctx, fs)
+			ctx = keyscmd.ContextWithKeychainFS(ctx, fs, fs)
 			return ctx, id, postHook, nil
 		}
 
