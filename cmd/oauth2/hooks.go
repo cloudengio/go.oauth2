@@ -60,7 +60,7 @@ func newKeychainHook(globals *globalFlags) subcmd.PreHook {
 			return ctx, id, postHook, nil
 		}
 
-		ctx, err := withKeychainFS(ctx, newKeychainRegistry(), cfg.Keychain)
+		ctx, err := withKeychainFS(ctx, cfg.Keychain)
 		if err != nil {
 			return ctx, id, postHook, fmt.Errorf("failed to open %s keychain: %w", resolveBackend(cfg.Keychain.Backend), err)
 		}

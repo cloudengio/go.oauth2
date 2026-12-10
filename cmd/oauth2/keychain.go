@@ -20,13 +20,11 @@ import (
 	"cloudeng.io/macos/keychain/plugin"
 )
 
-func newKeychainRegistry() *keyscmd.KeychainRegistry {
-	reg := keyscmd.DefaultKeychainRegistry()
-	reg.Register("macos", plugin.NewKeychainFS)
-	reg.Register("linux", linuxKeychainFactory)
-	reg.Register(awscmdutil.KeychainName, awscmdutil.KeychainFactory)
-	reg.Register("file", fileKeychainFactory)
-	return reg
+func init() {
+	keyscmd.RegisterKeychain("macos", plugin.NewKeychainFS)
+	keyscmd.RegisterKeychain("linux", linuxKeychainFactory)
+	keyscmd.RegisterKeychain(awscmdutil.KeychainName, awscmdutil.KeychainFactory)
+	keyscmd.RegisterKeychain("file", fileKeychainFactory)
 }
 
 func resolveBackend(b KeychainBackend) KeychainBackend {
@@ -43,13 +41,13 @@ func resolveBackend(b KeychainBackend) KeychainBackend {
 	}
 }
 
-func withKeychainFS(ctx context.Context, reg *keyscmd.KeychainRegistry, cfg KeychainConfig) (context.Context, error) {
+func withKeychainFS(ctx context.Context, cfg KeychainConfig) (context.Context, error) {
 	backend := resolveBackend(cfg.Backend)
 	switch backend {
 	case KeychainMacOS:
 		return withMacOSKeychainFS(ctx, cfg.MacOS)
 	case KeychainLinux:
-		fs, err := keyscmd.NewKeychainFromRegistry(ctx, reg, backend.String())
+		fs, err := keyscmd.NewKeychain(ctx, backend.String())
 		if err != nil {
 			return ctx, err
 		}
@@ -57,7 +55,7 @@ func withKeychainFS(ctx context.Context, reg *keyscmd.KeychainRegistry, cfg Keyc
 	case KeychainAWSSecrets:
 		return awscmdutil.WithKeychainFS(ctx, cfg.AWS)
 	case KeychainFile:
-		fs, err := keyscmd.NewKeychainFromRegistry(ctx, reg, backend.String(), cfg.File)
+		fs, err := keyscmd.NewKeychain(ctx, backend.String(), cfg.File)
 		if err != nil {
 			return ctx, err
 		}

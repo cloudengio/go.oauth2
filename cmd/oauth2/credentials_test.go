@@ -319,12 +319,7 @@ func TestAWSSecretsConfigAndRegistry(t *testing.T) {
 	t.Setenv("AWS_CONFIG_FILE", filepath.Join(tmp, "nonexistent-aws-config"))
 	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(tmp, "nonexistent-aws-creds"))
 
-	reg := newKeychainRegistry()
-	fn := reg.Get(awscmdutil.KeychainName)
-	if fn == nil {
-		t.Fatal("expected aws-secrets factory to be registered")
-	}
-	fs, err := fn(ctx, awsconfig.AWSConfig{AWSRegion: "us-west-2"}, awssecretsfs.WithAllowCreation(true))
+	fs, err := keyscmd.NewKeychain(ctx, awscmdutil.KeychainName, awsconfig.AWSConfig{AWSRegion: "us-west-2"}, awssecretsfs.WithAllowCreation(true))
 	if err != nil {
 		t.Fatalf("aws-secrets factory failed: %v", err)
 	}

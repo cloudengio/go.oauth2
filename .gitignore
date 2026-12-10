@@ -30,4 +30,4 @@ CLAUDE.md
 GEMINI.md
 
 # Built binary
-/oauth2
+cmd/oauth2/oauth2
