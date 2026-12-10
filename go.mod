@@ -4,13 +4,13 @@ go 1.27.4
 
 require (
 	cloudeng.io/aws v0.0.0-20261209160624-f425ca3d5049
-	cloudeng.io/cmdutil v0.0.0-20261210203704-21556aa4465e
-	cloudeng.io/file v0.0.0-20261210203704-21556aa4465e
+	cloudeng.io/cmdutil v0.0.0-20261210230930-795a3232599c
+	cloudeng.io/file v0.0.0-20261210230930-795a3232599c
 	cloudeng.io/linux v0.0.0-20261023180431-d097b266b2f7
-	cloudeng.io/logging v0.0.0-20261210203704-21556aa4465e
+	cloudeng.io/logging v0.0.0-20261210230930-795a3232599c
 	cloudeng.io/macos v0.0.0-20261209163324-3796f8e74315
 	cloudeng.io/os v0.0.0-20261210203704-21556aa4465e
-	cloudeng.io/security v0.0.0-20261210203704-21556aa4465e
+	cloudeng.io/security v0.0.0-20261210230930-795a3232599c
 	cloudeng.io/webapp v0.0.0-20261210200013-b1c39fbc9ab3
 	gopkg.in/yaml.v3 v3.0.1
 )
