@@ -6,14 +6,15 @@
 //
 //	manage OAuth 2.0 client credentials and tokens
 //
-//	credentials - manage OAuth 2.0 client credentials in a keychain
+//	      login - perform an interactive CLI OAuth 2.0 login for a configured provider
+//	credentials - manage OAuth 2.0 client credentials and tokens
 //	     config - show the configuration, and its documentation.
 //
 // global flags: [--config=config.yaml --keychain-backend=auto --keychain-item= --log-file= --log-format=json --log-level=0 --log-source-code=false --log-tempfile=]
 //
 //	-config value
-//	  YAML configuration files as a comma-separated list; names without a
-//	  directory are searched on the configuration search path (default
+//	  YAML and .env configuration files as a comma-separated list; names without
+//	  a directory are searched on the configuration search path (default
 //	  config.yaml)
 //	-keychain-backend value
 //	  keychain backend to use: auto, macos, linux, aws-secrets, or file

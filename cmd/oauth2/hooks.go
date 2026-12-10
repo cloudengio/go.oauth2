@@ -39,11 +39,14 @@ func newKeychainHook(globals *globalFlags) subcmd.PreHook {
 				cfg.Keychain.Backend = globals.KeychainBackend.Value
 			}
 			if gfs.IsExplicitlySet("keychain-item") {
-				cfg.Keychain.Item = globals.KeychainItem
+				cfg.Keychain.Items = []string{globals.KeychainItem}
 			}
 		}
 		// Re-validate now that flag overrides have been applied; the
 		// config hook only sees the values from the configuration files.
+		if err := cfg.Validate(); err != nil {
+			return ctx, id, postHook, err
+		}
 		if err := cfg.Validate(); err != nil {
 			return ctx, id, postHook, err
 		}

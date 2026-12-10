@@ -5,20 +5,34 @@
 package main
 
 import (
+	_ "embed"
 	"fmt"
 	"strings"
 
 	"cloudeng.io/aws/awsconfig"
 	"cloudeng.io/cmdutil"
+	"cloudeng.io/cmdutil/cmdyaml"
 	"cloudeng.io/cmdutil/flags"
 	"cloudeng.io/macos/keychain/plugin"
-	"gopkg.in/yaml.v3"
+	"cloudeng.io/webapp/webauth/oauth2"
 )
 
 const (
 	appDir            = "oauth2"
 	defaultConfigFile = "config.yaml"
 )
+
+//go:embed preconfigured.yaml
+var preconfiguredYAML []byte
+
+func loadPreconfiguredConfig() Config {
+	var cfg Config
+	p := cmdyaml.NewParser(cmdyaml.WithStrictFields(true))
+	if err := p.Parse(&cfg, preconfiguredYAML); err != nil {
+		panic(fmt.Errorf("invalid embedded preconfigured.yaml: %w", err))
+	}
+	return cfg
+}
 
 // KeychainBackend selects which keychain implementation to use.
 type KeychainBackend int
@@ -53,9 +67,9 @@ func (b KeychainBackend) String() string {
 }
 
 // UnmarshalYAML parses a KeychainBackend from YAML.
-func (b *KeychainBackend) UnmarshalYAML(node *yaml.Node) error {
+func (b *KeychainBackend) UnmarshalYAML(unmarshal func(any) error) error {
 	var s string
-	if err := node.Decode(&s); err != nil {
+	if err := unmarshal(&s); err != nil {
 		return err
 	}
 	var e flags.Enum[KeychainBackend]
@@ -73,30 +87,53 @@ func (b KeychainBackend) MarshalYAML() (any, error) {
 
 // Config represents the configuration for the oauth2 CLI.
 type Config struct {
-	Logging  cmdutil.LoggingConfig `yaml:"logging,omitempty" json:"logging,omitempty" doc:"logging configuration"`
-	Keychain KeychainConfig        `yaml:"keychain,omitempty" json:"keychain,omitempty" doc:"keychain storage configuration"`
+	Logging  cmdutil.LoggingConfig     `yaml:"logging,omitempty" json:"logging,omitempty" doc:"logging configuration"`
+	Keychain KeychainConfig            `yaml:"keychain,omitempty" json:"keychain,omitempty" doc:"keychain storage configuration"`
+	Tokens   oauth2.TokenStorageConfig `yaml:"tokens,omitempty" json:"tokens,omitempty" doc:"refresh and access token storage configuration"`
+	OAuth2   oauth2.Config             `yaml:"oauth2,omitempty" json:"oauth2,omitempty" doc:"OAuth 2.0 provider and flow configuration"`
 }
 
 // Validate validates the configuration.
 func (c Config) Validate() error {
-	return c.Keychain.Validate()
+	if err := c.Keychain.Validate(); err != nil {
+		return err
+	}
+	return c.Tokens.Validate()
 }
 
 // KeychainConfig configures where OAuth2 credentials and tokens are stored.
 type KeychainConfig struct {
 	Backend KeychainBackend     `yaml:"backend,omitempty" json:"backend,omitempty" doc:"keychain backend: auto, macos, linux, aws-secrets, or file"`
-	Item    string              `yaml:"item,omitempty" json:"item,omitempty" doc:"default keychain item name, secret ARN, or file path for storing key info"`
+	Items   []string            `yaml:"items,omitempty" json:"items,omitempty" doc:"keychain item names, secret ARNs, or file paths for key info"`
 	MacOS   plugin.Config       `yaml:"macos,omitempty" json:"macos,omitempty" doc:"macOS keychain settings"`
 	AWS     awsconfig.AWSConfig `yaml:"aws,omitempty" json:"aws,omitempty" doc:"AWS Secrets Manager settings"`
 	File    FileKeychainConfig  `yaml:"file,omitempty" json:"file,omitempty" doc:"local file keychain settings"`
 }
 
-// Validate validates the keychain configuration against the backend
-// that will actually be used, ie. with KeychainAuto resolved for the
-// current operating system.
+func (k KeychainConfig) readItems() []string {
+	seen := make(map[string]bool)
+	var items []string
+	for _, s := range k.Items {
+		s = strings.TrimSpace(s)
+		if s != "" && !seen[s] {
+			seen[s] = true
+			items = append(items, s)
+		}
+	}
+	return items
+}
+
+func (k KeychainConfig) writeItem() string {
+	if len(k.Items) == 1 {
+		return strings.TrimSpace(k.Items[0])
+	}
+	return ""
+}
+
+// Validate validates the keychain configuration.
 func (k KeychainConfig) Validate() error {
-	if backend := resolveBackend(k.Backend); strings.TrimSpace(k.File.Dir) != "" && backend != KeychainFile {
-		return fmt.Errorf("keychain.file.dir is only valid with the file backend (resolved backend: %s)", backend)
+	if strings.TrimSpace(k.File.Dir) != "" && resolveBackend(k.Backend) != KeychainFile {
+		return fmt.Errorf("keychain.file.dir is only valid with keychain.backend=file (or auto on platforms that resolve to file)")
 	}
 	return nil
 }
