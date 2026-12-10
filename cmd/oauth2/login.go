@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -18,9 +19,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
-	"cloudeng.io/cmdutil"
 	"cloudeng.io/cmdutil/flags"
 	"cloudeng.io/cmdutil/subcmd"
 	"cloudeng.io/file/localfs"
@@ -50,37 +51,23 @@ type LoginCommand struct {
 	OpenBrowser func(ctx context.Context, authURL string) error
 }
 
-func (c LoginCommand) output() io.Writer {
-	if c.Out != nil {
-		return c.Out
-	}
-	return os.Stdout
-}
-
 // Run executes an interactive CLI OAuth 2.0 login flow for args[0].
 func (c LoginCommand) Run(ctx context.Context, values any, args []string) error {
 	fl := values.(*LoginFlags)
 	provider := args[0]
-	user, err := resolveUser(fl.KeyUser)
+	if fl.Timeout <= 0 {
+		return fmt.Errorf("--timeout must be positive, got %v", fl.Timeout)
+	}
+	ctx, env, err := newCommandEnv(ctx, fl.KeyUser)
+	if err != nil {
+		return err
+	}
+	cfg, user := env.cfg, env.user
+	mgr, pcfg, err := newProviderManager(ctx, cfg, user, provider)
 	if err != nil {
 		return err
 	}
 
-	cfg, ok := cmdutil.ContextValue[Config](ctx)
-	if !ok {
-		cfg = Config{}
-	}
-
-	ctx, err = loadClientKeyStore(ctx, cfg)
-	if err != nil {
-		return err
-	}
-	mgr, err := newProviderManager(ctx, cfg, user, provider)
-	if err != nil {
-		return err
-	}
-
-	pcfg, _ := resolveProviderConfig(ctx, cfg, user, provider)
 	listenAddr, callbackPath, redirectURL, useTLS, err := resolveCallbackListener(ctx, pcfg.RedirectURL, fl)
 	if err != nil {
 		return err
@@ -117,7 +104,7 @@ func (c LoginCommand) Run(ctx context.Context, values any, args []string) error 
 		return fmt.Errorf("failed to begin auth for %q: %w", provider, err)
 	}
 
-	res, err := c.serveAndWait(ctx, ln, callbackPath, provider, sess.AuthURL, useTLS, mgr, fl)
+	res, err := c.serveAndWait(ctx, ln, callbackPath, *sess, useTLS, mgr, fl)
 	if err != nil {
 		return err
 	}
@@ -127,7 +114,7 @@ func (c LoginCommand) Run(ctx context.Context, values any, args []string) error 
 	}
 
 	ctxlog.Info(ctx, "oauth2 login succeeded", "provider", provider, "user", user)
-	fmt.Fprintf(c.output(), "logged in to %s (user=%s, refresh_token=%t, expiry=%s)\n",
+	fmt.Fprintf(orStdout(c.Out), "logged in to %s (user=%s, refresh_token=%t, expiry=%s)\n",
 		provider, user, res.Token.RefreshToken != "", formatExpiry(res.Token.Expiry))
 	return nil
 }
@@ -137,12 +124,20 @@ type callbackOutcome struct {
 	err    error
 }
 
-func newCallbackHandler(mgr *oauth2.Manager, provider, doneURL string, outcomeCh chan<- callbackOutcome) http.HandlerFunc {
+// newCallbackHandler returns the handler for the OAuth 2.0 callback. Requests
+// whose state does not match the session's are rejected without ending the
+// login, so that stray or forged requests to the local listener cannot abort
+// an in-progress login.
+func newCallbackHandler(mgr *oauth2.Manager, sess oauth2.AuthSession, doneURL string, outcomeCh chan<- callbackOutcome) http.HandlerFunc {
+	provider := sess.Provider
 	return func(w http.ResponseWriter, r *http.Request) {
 		vals, err := extractCallbackValues(r)
 		if err != nil {
 			http.Error(w, "invalid form body", http.StatusBadRequest)
-			sendOutcome(outcomeCh, callbackOutcome{err: err})
+			return
+		}
+		if state := vals.Get("state"); state == "" || subtle.ConstantTimeCompare([]byte(state), []byte(sess.State)) != 1 {
+			http.Error(w, "invalid state", http.StatusBadRequest)
 			return
 		}
 		if errCode := vals.Get("error"); errCode != "" {
@@ -187,7 +182,8 @@ func sendOutcome(ch chan<- callbackOutcome, out callbackOutcome) {
 	}
 }
 
-func (c LoginCommand) serveAndWait(ctx context.Context, ln net.Listener, callbackPath, provider, authURL string, useTLS bool, mgr *oauth2.Manager, fl *LoginFlags) (*oauth2.Result, error) {
+func (c LoginCommand) serveAndWait(ctx context.Context, ln net.Listener, callbackPath string, sess oauth2.AuthSession, useTLS bool, mgr *oauth2.Manager, fl *LoginFlags) (*oauth2.Result, error) {
+	provider, authURL := sess.Provider, sess.AuthURL
 	doneURL := fl.LandingURL
 	var doneCh chan struct{}
 	if doneURL == "" && useTLS {
@@ -203,7 +199,7 @@ func (c LoginCommand) serveAndWait(ctx context.Context, ln net.Listener, callbac
 
 	outcomeCh := make(chan callbackOutcome, 1)
 	mux := http.NewServeMux()
-	mux.HandleFunc(callbackPath, newCallbackHandler(mgr, provider, doneURL, outcomeCh))
+	mux.HandleFunc(callbackPath, newCallbackHandler(mgr, sess, doneURL, outcomeCh))
 
 	srv := &http.Server{
 		Handler:           mux,
@@ -222,7 +218,7 @@ func (c LoginCommand) serveAndWait(ctx context.Context, ln net.Listener, callbac
 		_ = srv.Shutdown(shutCtx)
 	}()
 
-	fmt.Fprintf(c.output(), "Open the following URL in your browser to authenticate (%s):\n%s\n", provider, authURL)
+	fmt.Fprintf(orStdout(c.Out), "Open the following URL in your browser to authenticate (%s):\n%s\n", provider, authURL)
 	if !fl.NoBrowser {
 		opener := c.OpenBrowser
 		if opener == nil {
@@ -265,14 +261,11 @@ func startHTTPLandingServer(ctx context.Context) (string, chan struct{}, func(),
 		return "", nil, nil, err
 	}
 	doneCh := make(chan struct{})
+	var closeOnce sync.Once
 	mux := http.NewServeMux()
 	mux.HandleFunc("/done", func(w http.ResponseWriter, _ *http.Request) {
 		writeSuccessHTML(w)
-		select {
-		case <-doneCh:
-		default:
-			close(doneCh)
-		}
+		closeOnce.Do(func() { close(doneCh) })
 	})
 	srv := &http.Server{
 		Handler:           mux,
@@ -319,6 +312,9 @@ func resolveCallbackListener(ctx context.Context, configRedirect string, fl *Log
 			useTLS = true
 		}
 		if !listenSet && u.Host != "" {
+			if !isLoopbackHost(u.Hostname()) {
+				return "", "", "", false, fmt.Errorf("redirect URL %q: host must be a loopback address (localhost, 127.0.0.1 or ::1); use --listen to choose the callback listener address explicitly", rawRedirect)
+			}
 			listenAddr = hostWithDefaultPort(u, useTLS)
 		}
 		if !pathSet && u.Path != "" {
@@ -330,6 +326,14 @@ func resolveCallbackListener(ctx context.Context, configRedirect string, fl *Log
 		callbackPath = "/" + callbackPath
 	}
 	return listenAddr, callbackPath, redirectURL, useTLS, nil
+}
+
+func isLoopbackHost(host string) bool {
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func hostWithDefaultPort(u *url.URL, useTLS bool) string {

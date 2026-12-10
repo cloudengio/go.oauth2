@@ -257,7 +257,7 @@ func assertAccessTokenFile(t *testing.T, path, wantProvider, wantAccess, forbid 
 	if err := json.Unmarshal(data, &cached); err != nil {
 		t.Fatalf("failed to parse access token file: %v", err)
 	}
-	if cached.AccessToken != wantAccess || cached.Provider != wantProvider {
+	if string(cached.AccessToken) != wantAccess || cached.Provider != wantProvider {
 		t.Errorf("unexpected cached access token: %+v", cached)
 	}
 }

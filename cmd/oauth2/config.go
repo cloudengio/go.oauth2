@@ -5,8 +5,11 @@
 package main
 
 import (
+	"context"
 	_ "embed"
 	"fmt"
+	"io"
+	"os"
 	"strings"
 
 	"cloudeng.io/aws/awsconfig"
@@ -123,11 +126,28 @@ func (k KeychainConfig) readItems() []string {
 	return items
 }
 
+// writeItem returns the keychain item that credentials and, by default,
+// refresh tokens are written to: the first of the configured items.
 func (k KeychainConfig) writeItem() string {
-	if len(k.Items) == 1 {
-		return strings.TrimSpace(k.Items[0])
+	if items := k.readItems(); len(items) > 0 {
+		return items[0]
 	}
 	return ""
+}
+
+// configFromContext returns the Config stored in ctx, or the zero Config
+// if there is none.
+func configFromContext(ctx context.Context) Config {
+	cfg, _ := cmdutil.ContextValue[Config](ctx)
+	return cfg
+}
+
+// orStdout returns w, or os.Stdout if w is nil.
+func orStdout(w io.Writer) io.Writer {
+	if w != nil {
+		return w
+	}
+	return os.Stdout
 }
 
 // Validate validates the keychain configuration.

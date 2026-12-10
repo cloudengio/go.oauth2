@@ -22,7 +22,3 @@ func withMacOSKeychainFS(ctx context.Context, _ plugin.Config) (context.Context,
 func linuxKeychainFactory(_ context.Context, _ ...any) (file.ReadWriteFileFS, error) {
 	return nil, fmt.Errorf("linux kernel keyring is not supported on %s", runtime.GOOS)
 }
-
-func formatKeychainError(err error) error {
-	return err
-}

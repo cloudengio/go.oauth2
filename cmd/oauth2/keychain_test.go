@@ -111,16 +111,16 @@ func TestDirFS(t *testing.T) {
 }
 
 func TestDefaultUser(t *testing.T) {
-	t.Setenv("USER", "unixuser")
-	t.Setenv("USERNAME", "winuser")
-	if u, err := defaultUser(); err != nil || u != "unixuser" {
-		t.Errorf("defaultUser() = (%q, %v), want unixuser", u, err)
+	// userid.GetCurrentUser consults USERNAME on windows and USER elsewhere.
+	envVar := "USER"
+	if runtime.GOOS == "windows" {
+		envVar = "USERNAME"
 	}
-	t.Setenv("USER", "")
-	if u, err := defaultUser(); err != nil || u != "winuser" {
-		t.Errorf("defaultUser() = (%q, %v), want winuser", u, err)
+	t.Setenv(envVar, "someuser")
+	if u, err := defaultUser(); err != nil || u != "someuser" {
+		t.Errorf("defaultUser() = (%q, %v), want someuser", u, err)
 	}
-	t.Setenv("USERNAME", "")
+	t.Setenv(envVar, "")
 	if u, err := defaultUser(); err != nil || u == "" {
 		t.Errorf("defaultUser() = (%q, %v), want OS user", u, err)
 	}

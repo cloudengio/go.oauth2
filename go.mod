@@ -9,6 +9,7 @@ require (
 	cloudeng.io/linux v0.0.0-20261023180431-d097b266b2f7
 	cloudeng.io/logging v0.0.0-20261209054914-7a5e8300b957
 	cloudeng.io/macos v0.0.0-20261209163324-3796f8e74315
+	cloudeng.io/os v0.0.0-20261209054914-7a5e8300b957
 	cloudeng.io/security v0.0.0-20261208174814-4989a46446af
 	cloudeng.io/webapp v0.0.0-20261210013934-6e9df4a8805b
 	gopkg.in/yaml.v3 v3.0.1
@@ -19,7 +20,6 @@ require (
 	cloudeng.io/encoding v0.0.0-20261208174814-4989a46446af // indirect
 	cloudeng.io/errors v0.0.14-0.20260312171538-61fcde6ce278 // indirect
 	cloudeng.io/net v0.0.0-20261209054914-7a5e8300b957 // indirect
-	cloudeng.io/os v0.0.0-20261209054914-7a5e8300b957 // indirect
 	cloudeng.io/sync v0.0.12-0.20261112002641-3f0b5fb85a24 // indirect
 	cloudeng.io/sys v0.0.0-20261209054914-7a5e8300b957 // indirect
 	cloudeng.io/text v0.0.16-0.20260624171915-da98fe9dec2b // indirect

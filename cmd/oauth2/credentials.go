@@ -11,13 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"cloudeng.io/cmdutil"
 	"cloudeng.io/cmdutil/flags"
 	"cloudeng.io/cmdutil/keys"
 	"cloudeng.io/cmdutil/keys/keyscmd"
@@ -73,19 +72,12 @@ type CredentialStatus struct {
 	HasRefreshToken  bool      `json:"has_refresh_token"`
 	HasAccessToken   bool      `json:"has_access_token"`
 	AccessTokenState string    `json:"access_token_state"`
-	AccessExpiry     time.Time `json:"access_expiry,omitempty"`
+	AccessExpiry     time.Time `json:"access_expiry,omitzero"`
 }
 
 // CredentialsCommand implements the `credentials` subcommands.
 type CredentialsCommand struct {
 	Out io.Writer
-}
-
-func (c CredentialsCommand) output() io.Writer {
-	if c.Out != nil {
-		return c.Out
-	}
-	return os.Stdout
 }
 
 // Store reads OAuth2 client credentials from a JSON or YAML file and stores
@@ -98,6 +90,8 @@ func (c CredentialsCommand) Store(ctx context.Context, values any, args []string
 	if err != nil {
 		return err
 	}
+	defer creds.Clear()
+	defer creds.Clear()
 
 	user, err := resolveUser(fl.User)
 	if err != nil {
@@ -123,7 +117,7 @@ func (c CredentialsCommand) Store(ctx context.Context, values any, args []string
 
 	item := keychainItemFromContext(ctx)
 	if item == "" {
-		return fmt.Errorf("no keychain item specified; use --keychain-item or set keychain.item in config")
+		return fmt.Errorf("no keychain item to write to; use --keychain-item or set keychain.items in config")
 	}
 
 	kw := keyscmd.NewKeyWriter(fs)
@@ -132,7 +126,7 @@ func (c CredentialsCommand) Store(ctx context.Context, values any, args []string
 	}
 
 	ctxlog.Info(ctx, "stored oauth2 client credentials", "key_spec", ki.KeySpec().String(), "keychain_item", item)
-	fmt.Fprintf(c.output(), "stored credentials for %s in %s\n", ki.KeySpec(), item)
+	fmt.Fprintf(orStdout(c.Out), "stored credentials for %s in %s\n", ki.KeySpec(), item)
 	return nil
 }
 
@@ -140,39 +134,27 @@ func (c CredentialsCommand) Store(ctx context.Context, values any, args []string
 // credentials, refresh tokens, and access tokens.
 func (c CredentialsCommand) Status(ctx context.Context, values any, args []string) error {
 	fl := values.(*StatusCredentialsFlags)
-	user, err := resolveUser(fl.KeyUser)
-	if err != nil {
-		return err
-	}
-
-	cfg, ok := cmdutil.ContextValue[Config](ctx)
-	if !ok {
-		cfg = Config{}
-	}
-
-	ctx, err = loadClientKeyStore(ctx, cfg)
+	ctx, env, err := newCommandEnv(ctx, fl.KeyUser)
 	if err != nil {
 		return err
 	}
 
 	var providers []string
 	if len(args) > 0 {
-		if _, ok := resolveProviderConfig(ctx, cfg, user, args[0]); !ok {
-			return fmt.Errorf("provider %q is not configured or preconfigured", args[0])
-		}
 		providers = []string{args[0]}
 	} else {
-		for name := range cfg.OAuth2.Providers {
-			providers = append(providers, name)
-		}
-		slices.Sort(providers)
+		providers = slices.Sorted(maps.Keys(env.cfg.OAuth2.Providers))
 	}
 
-	store := newTokenStore(ctx, cfg)
+	store := newTokenStore(ctx, env.cfg)
 	now := time.Now().UTC()
 	statuses := make([]CredentialStatus, 0, len(providers))
 	for _, p := range providers {
-		st, err := providerStatus(ctx, cfg, store, user, p, now)
+		pcfg, ok := resolveProviderConfig(ctx, env.cfg, env.user, p)
+		if !ok {
+			return fmt.Errorf("provider %q is not configured or preconfigured", p)
+		}
+		st, err := providerStatus(ctx, store, pcfg, env.user, p, now)
 		if err != nil {
 			return err
 		}
@@ -180,24 +162,23 @@ func (c CredentialsCommand) Status(ctx context.Context, values any, args []strin
 	}
 
 	if fl.Output.Value == OutputJSON {
-		enc := json.NewEncoder(c.output())
+		enc := json.NewEncoder(orStdout(c.Out))
 		enc.SetIndent("", "  ")
 		return enc.Encode(statuses)
 	}
 
 	if len(statuses) == 0 {
-		fmt.Fprintln(c.output(), "no OAuth 2.0 providers configured")
+		fmt.Fprintln(orStdout(c.Out), "no OAuth 2.0 providers configured")
 		return nil
 	}
 	for _, st := range statuses {
-		fmt.Fprintf(c.output(), "%s: client_key=%t refresh_token=%t access_token=%s (expiry=%s)\n",
+		fmt.Fprintf(orStdout(c.Out), "%s: client_key=%t refresh_token=%t access_token=%s (expiry=%s)\n",
 			st.Provider, st.HasClientKey, st.HasRefreshToken, st.AccessTokenState, formatExpiry(st.AccessExpiry))
 	}
 	return nil
 }
 
-func providerStatus(ctx context.Context, cfg Config, store oauth2.TokenStore, user, provider string, now time.Time) (CredentialStatus, error) {
-	pcfg, _ := resolveProviderConfig(ctx, cfg, user, provider)
+func providerStatus(ctx context.Context, store oauth2.TokenStore, pcfg oauth2.ProviderConfig, user, provider string, now time.Time) (CredentialStatus, error) {
 	st := CredentialStatus{
 		Provider:         provider,
 		User:             user,
@@ -231,32 +212,23 @@ func providerStatus(ctx context.Context, cfg Config, store oauth2.TokenStore, us
 func (c CredentialsCommand) Refresh(ctx context.Context, values any, args []string) error {
 	fl := values.(*RefreshCredentialsFlags)
 	provider := args[0]
-	user, err := resolveUser(fl.KeyUser)
+	ctx, env, err := newCommandEnv(ctx, fl.KeyUser)
+	if err != nil {
+		return err
+	}
+	user := env.user
+	mgr, _, err := newProviderManager(ctx, env.cfg, user, provider)
 	if err != nil {
 		return err
 	}
 
-	cfg, ok := cmdutil.ContextValue[Config](ctx)
-	if !ok {
-		cfg = Config{}
-	}
-
-	ctx, err = loadClientKeyStore(ctx, cfg)
-	if err != nil {
-		return err
-	}
-	mgr, err := newProviderManager(ctx, cfg, user, provider)
-	if err != nil {
-		return err
-	}
-
-	refreshed, err := newTokenStore(ctx, cfg).Refresh(ctx, mgr, user, provider)
+	refreshed, err := newTokenStore(ctx, env.cfg).Refresh(ctx, mgr, user, provider)
 	if err != nil {
 		return formatKeychainError(err)
 	}
 
 	ctxlog.Info(ctx, "refreshed oauth2 token", "provider", provider, "user", user)
-	fmt.Fprintf(c.output(), "refreshed token for %s (user=%s, expiry=%s)\n", provider, user, formatExpiry(refreshed.Expiry))
+	fmt.Fprintf(orStdout(c.Out), "refreshed token for %s (user=%s, expiry=%s)\n", provider, user, formatExpiry(refreshed.Expiry))
 	return nil
 }
 
@@ -269,15 +241,15 @@ func hasProviderClientCredentials(ctx context.Context, pcfg oauth2.ProviderConfi
 		_, ok := keys.KeyInfoFromContext(ctx, pcfg.ClientSecretKey.User, pcfg.ClientSecretKey.ID)
 		return ok && pcfg.ClientID != ""
 	}
+	if pcfg.ClientSecretJWT != nil {
+		_, ok := keys.KeyInfoFromContext(ctx, pcfg.ClientSecretJWT.Key.User, pcfg.ClientSecretJWT.Key.ID)
+		return ok && pcfg.ClientID != ""
+	}
 	return pcfg.ClientID != ""
 }
 
 func keychainItemFromContext(ctx context.Context) string {
-	cfg, ok := cmdutil.ContextValue[Config](ctx)
-	if !ok {
-		return ""
-	}
-	return cfg.Keychain.writeItem()
+	return configFromContext(ctx).Keychain.writeItem()
 }
 
 func readClientCredentialsFile(ctx context.Context, filename string) (oauth2.ClientCredentialsConfig, error) {

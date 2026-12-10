@@ -13,14 +13,14 @@ import (
 
 	"cloudeng.io/cmdutil/keys"
 	"cloudeng.io/cmdutil/keys/keyscmd"
+	"cloudeng.io/os/userid"
 	"cloudeng.io/webapp/webauth/oauth2"
 )
 
+// defaultUser returns the current user as reported by userid.GetCurrentUser,
+// falling back to the operating system's notion of the current user.
 func defaultUser() (string, error) {
-	if u := os.Getenv("USER"); u != "" {
-		return u, nil
-	}
-	if u := os.Getenv("USERNAME"); u != "" {
+	if u := userid.GetCurrentUser(); u != "" {
 		return u, nil
 	}
 	cur, err := user.Current()
@@ -90,14 +90,40 @@ func resolveProviderConfig(ctx context.Context, cfg Config, user, provider strin
 	return pcfg, true
 }
 
-func newProviderManager(ctx context.Context, cfg Config, user, provider string) (*oauth2.Manager, error) {
+// newProviderManager returns an oauth2.Manager configured for provider alone,
+// along with the resolved provider configuration.
+func newProviderManager(ctx context.Context, cfg Config, user, provider string) (*oauth2.Manager, oauth2.ProviderConfig, error) {
 	pcfg, ok := resolveProviderConfig(ctx, cfg, user, provider)
 	if !ok {
-		return nil, fmt.Errorf("provider %q is not configured or preconfigured", provider)
+		return nil, oauth2.ProviderConfig{}, fmt.Errorf("provider %q is not configured or preconfigured", provider)
 	}
 	singleCfg := cfg.OAuth2
 	singleCfg.Providers = map[string]oauth2.ProviderConfig{
 		provider: pcfg,
 	}
-	return oauth2.NewManager(ctx, singleCfg)
+	mgr, err := oauth2.NewManager(ctx, singleCfg)
+	return mgr, pcfg, err
+}
+
+// commandEnv holds the state shared by the subcommands that access OAuth 2.0
+// providers and tokens.
+type commandEnv struct {
+	cfg  Config
+	user string
+}
+
+// newCommandEnv resolves the user that tokens are stored for, obtains the
+// configuration from ctx and loads the client key store from the configured
+// keychain items. The returned context carries the client key store.
+func newCommandEnv(ctx context.Context, flagUser string) (context.Context, commandEnv, error) {
+	user, err := resolveUser(flagUser)
+	if err != nil {
+		return ctx, commandEnv{}, err
+	}
+	cfg := configFromContext(ctx)
+	ctx, err = loadClientKeyStore(ctx, cfg)
+	if err != nil {
+		return ctx, commandEnv{}, err
+	}
+	return ctx, commandEnv{cfg: cfg, user: user}, nil
 }

@@ -17,6 +17,11 @@ import (
 )
 
 func withMacOSKeychainFS(ctx context.Context, cfg plugin.Config) (context.Context, error) {
+	// Saving credentials and refreshed tokens rewrites an existing keychain
+	// item, which requires update-in-place; any configured
+	// keychain.macos.update_in_place value is therefore overridden.
+	// Whether an individual key_info entry within the item may be replaced
+	// is controlled separately (eg. credentials store --update-in-place).
 	cfg.UpdateInPlace = true
 	return macoscmdutil.WithKeychainFS(ctx, cfg)
 }

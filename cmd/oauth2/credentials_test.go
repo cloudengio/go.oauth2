@@ -218,7 +218,7 @@ func TestCredentialsStore_ValidationErrors(t *testing.T) {
 			args:    []string{"credentials", "store", "--key-id=k"},
 			file:    "valid.json",
 			content: `{"client_id": "a", "client_secret": "b"}`,
-			wantErr: "no keychain item specified",
+			wantErr: "no keychain item to write to",
 		},
 	}
 

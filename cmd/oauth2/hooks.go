@@ -17,11 +17,7 @@ import (
 
 func newLoggerHook(globals *globalFlags) subcmd.PreHook {
 	return subcmd.LoggerHook("oauth2-logger", func(ctx context.Context, fs *flag.FlagSet) (*cmdutil.Logger, error) {
-		cfg, ok := cmdutil.ContextValue[Config](ctx)
-		if !ok {
-			cfg = Config{}
-		}
-		return cfg.Logging.WithFlagOverrides(fs, globals.LoggingFlags).NewLogger()
+		return configFromContext(ctx).Logging.WithFlagOverrides(fs, globals.LoggingFlags).NewLogger()
 	})
 }
 
@@ -30,10 +26,7 @@ func newKeychainHook(globals *globalFlags) subcmd.PreHook {
 		const id = "withKeychainPrehook"
 		postHook := func(context.Context) (string, error) { return id, nil }
 
-		cfg, ok := cmdutil.ContextValue[Config](ctx)
-		if !ok {
-			cfg = Config{}
-		}
+		cfg := configFromContext(ctx)
 		if gfs := subcmd.GlobalFlagSetFromContext(ctx); gfs != nil {
 			if gfs.IsExplicitlySet("keychain-backend") {
 				cfg.Keychain.Backend = globals.KeychainBackend.Value
@@ -44,9 +37,6 @@ func newKeychainHook(globals *globalFlags) subcmd.PreHook {
 		}
 		// Re-validate now that flag overrides have been applied; the
 		// config hook only sees the values from the configuration files.
-		if err := cfg.Validate(); err != nil {
-			return ctx, id, postHook, err
-		}
 		if err := cfg.Validate(); err != nil {
 			return ctx, id, postHook, err
 		}
