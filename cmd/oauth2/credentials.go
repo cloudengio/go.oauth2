@@ -178,7 +178,7 @@ func (c CredentialsCommand) Status(ctx context.Context, values any, args []strin
 	return nil
 }
 
-func providerStatus(ctx context.Context, store oauth2.TokenStore, pcfg oauth2.ProviderConfig, user, provider string, now time.Time) (CredentialStatus, error) {
+func providerStatus(ctx context.Context, store *oauth2.TokenStore, pcfg oauth2.ProviderConfig, user, provider string, now time.Time) (CredentialStatus, error) {
 	st := CredentialStatus{
 		Provider:         provider,
 		User:             user,

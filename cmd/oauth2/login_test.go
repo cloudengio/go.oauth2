@@ -20,7 +20,6 @@ import (
 	"testing"
 	"time"
 
-	"cloudeng.io/cmdutil/keys"
 	"cloudeng.io/cmdutil/keys/keyscmd"
 	"cloudeng.io/security/keys/keychain/keychaintestutil"
 	"cloudeng.io/webapp/webauth/oauth2"
@@ -207,9 +206,18 @@ oauth2:
 	}
 
 	// Verify refresh token is in the keychain and access token is in the local file.
-	kr := keyscmd.NewKeyReader(memFS)
-	assertRefreshToken(ctx, t, &kr, "refresh-kc", "testuser", "mockidp", "refresh-token-1")
-	accFile := filepath.Join(tokenDir, "mockidp-testuser.json")
+	ts := newTokenStore(ctx, Config{
+		Keychain: KeychainConfig{Items: []string{"clients-kc"}},
+		Tokens: oauth2.TokenStorageConfig{
+			Refresh: oauth2.RefreshTokenConfig{Item: "refresh-kc"},
+			Access:  oauth2.AccessTokenConfig{Backend: oauth2.AccessTokenFile, Dir: tokenDir},
+		},
+	})
+	assertRefreshToken(ctx, t, ts, "testuser", "mockidp", "refresh-token-1")
+	accFile, err := ts.AccessTokenFilePath("mockidp", "testuser")
+	if err != nil {
+		t.Fatalf("AccessTokenFilePath failed: %v", err)
+	}
 	assertAccessTokenFile(t, accFile, "mockidp", "access-token-1", "refresh-token-1")
 
 	// Verify credentials status (json).
@@ -229,18 +237,17 @@ oauth2:
 	}
 
 	assertAccessTokenFile(t, accFile, "mockidp", "access-token-refreshed-1", "refresh-token-1")
-	assertRefreshToken(ctx, t, &kr, "refresh-kc", "testuser", "mockidp", "refresh-token-rotated-1")
+	assertRefreshToken(ctx, t, ts, "testuser", "mockidp", "refresh-token-rotated-1")
 }
 
-func assertRefreshToken(ctx context.Context, t *testing.T, kr *keyscmd.KeyReader, item, user, provider, want string) {
+func assertRefreshToken(ctx context.Context, t *testing.T, ts *oauth2.TokenStore, user, provider, want string) {
 	t.Helper()
-	ki, err := kr.GetKey(ctx, item, keys.KeySpec{User: user, ID: "token:" + provider})
-	if err != nil {
-		t.Fatalf("GetKey(%s) failed: %v", item, err)
+	tok, ok, err := ts.LoadRefreshToken(ctx, user, provider)
+	if err != nil || !ok {
+		t.Fatalf("LoadRefreshToken(%s) = (%v, %v, %v), want ok=true", provider, tok, ok, err)
 	}
-	defer ki.Token().Clear()
-	if got := string(ki.Token().Value()); got != want {
-		t.Errorf("stored refresh token = %q, want %q", got, want)
+	if tok.RefreshToken != want {
+		t.Errorf("stored refresh token = %q, want %q", tok.RefreshToken, want)
 	}
 }
 

@@ -3,26 +3,26 @@ module cloudeng.io/oauth2
 go 1.27.4
 
 require (
-	cloudeng.io/aws v0.0.0-20261209160624-f425ca3d5049
+	cloudeng.io/aws v0.0.0-20261211000842-a9936796dec8
 	cloudeng.io/cmdutil v0.0.0-20261210230930-795a3232599c
 	cloudeng.io/file v0.0.0-20261210230930-795a3232599c
 	cloudeng.io/linux v0.0.0-20261023180431-d097b266b2f7
 	cloudeng.io/logging v0.0.0-20261210230930-795a3232599c
-	cloudeng.io/macos v0.0.0-20261209163324-3796f8e74315
-	cloudeng.io/os v0.0.0-20261210203704-21556aa4465e
+	cloudeng.io/macos v0.0.0-20261210235658-940c5d9d862c
+	cloudeng.io/os v0.0.0-20261210230930-795a3232599c
 	cloudeng.io/security v0.0.0-20261210230930-795a3232599c
-	cloudeng.io/webapp v0.0.0-20261210200013-b1c39fbc9ab3
+	cloudeng.io/webapp v0.0.0-20261211000544-78c3ac4055c4
 	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (
-	cloudeng.io/algo v0.0.0-20261210203704-21556aa4465e // indirect
-	cloudeng.io/encoding v0.0.0-20261210203704-21556aa4465e // indirect
-	cloudeng.io/errors v0.0.14-0.20260312171538-61fcde6ce278 // indirect
-	cloudeng.io/net v0.0.0-20261210203704-21556aa4465e // indirect
-	cloudeng.io/sync v0.0.12-0.20261112002641-3f0b5fb85a24 // indirect
+	cloudeng.io/algo v0.0.0-20261210230930-795a3232599c // indirect
+	cloudeng.io/encoding v0.0.0-20261210230930-795a3232599c // indirect
+	cloudeng.io/errors v0.0.14-0.20261210230930-795a3232599c // indirect
+	cloudeng.io/net v0.0.0-20261210230930-795a3232599c // indirect
+	cloudeng.io/sync v0.0.13-0.20261210230930-795a3232599c // indirect
 	cloudeng.io/sys v0.0.0-20261210203704-21556aa4465e // indirect
-	cloudeng.io/text v0.0.16-0.20260624171915-da98fe9dec2b // indirect
+	cloudeng.io/text v0.0.16-0.20261210230930-795a3232599c // indirect
 	cloudeng.io/types v0.0.0-20261210203704-21556aa4465e // indirect
 	cloudeng.io/windows v0.0.0-20251203211350-c30caae1cc5e // indirect
 	github.com/aws/aws-sdk-go-v2 v1.49.1 // indirect

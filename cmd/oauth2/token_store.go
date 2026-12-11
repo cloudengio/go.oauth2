@@ -5,22 +5,30 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/user"
+	"slices"
+	"strings"
+	"sync"
 
+	"cloudeng.io/cmdutil"
 	"cloudeng.io/cmdutil/keys"
 	"cloudeng.io/cmdutil/keys/keyscmd"
-	"cloudeng.io/os/userid"
+	"cloudeng.io/file"
+	"cloudeng.io/file/objstore"
 	"cloudeng.io/webapp/webauth/oauth2"
 )
 
-// defaultUser returns the current user as reported by userid.GetCurrentUser,
-// falling back to the operating system's notion of the current user.
 func defaultUser() (string, error) {
-	if u := userid.GetCurrentUser(); u != "" {
+	if u := os.Getenv("USER"); u != "" {
+		return u, nil
+	}
+	if u := os.Getenv("USERNAME"); u != "" {
 		return u, nil
 	}
 	cur, err := user.Current()
@@ -37,16 +45,119 @@ func resolveUser(flagUser string) (string, error) {
 	return defaultUser()
 }
 
-func newTokenStore(ctx context.Context, cfg Config) oauth2.TokenStore {
+func newTokenStore(ctx context.Context, cfg Config) *oauth2.TokenStore {
 	roFS, _ := keyscmd.ReadOnlyKeychainFSFromContext(ctx)
 	rwFS, _ := keyscmd.ReadWriteKeychainFSFromContext(ctx)
-	return oauth2.TokenStore{
+	ts := &oauth2.TokenStore{
 		Config:       cfg.Tokens,
 		KeychainItem: cfg.Keychain.writeItem(),
 		AppDir:       appDir,
-		RO:           roFS,
-		RW:           rwFS,
 	}
+	if roFS != nil || rwFS != nil {
+		ts.RefreshStore = objstore.FromObjectFS(&keychainObjFS{
+			item: ts.RefreshItem(),
+			ro:   roFS,
+			rw:   rwFS,
+		})
+	}
+	return ts
+}
+
+// keychainObjFS adapts a keychain ReadFileFS/ReadWriteFileFS into an
+// objstore.ObjectFS backed by a single InMemoryKeyStore YAML item.
+type keychainObjFS struct {
+	mu   sync.Mutex
+	item string
+	ro   file.ReadFileFS
+	rw   file.ReadWriteFileFS
+}
+
+func (k *keychainObjFS) readIMS(ctx context.Context) (*keys.InMemoryKeyStore, error) {
+	ims := keys.NewInMemoryKeyStore()
+	rfs := k.ro
+	if rfs == nil {
+		rfs = k.rw
+	}
+	if rfs == nil {
+		return nil, fmt.Errorf("no read-only keychain filesystem in context")
+	}
+	if err := ims.ReadYAML(ctx, rfs, k.item); err != nil {
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, fs.ErrNotExist) {
+			return ims, nil
+		}
+		return nil, err
+	}
+	return ims, nil
+}
+
+func (k *keychainObjFS) writeIMS(ctx context.Context, ims *keys.InMemoryKeyStore) error {
+	if k.rw == nil {
+		return fmt.Errorf("no read/write keychain filesystem in context")
+	}
+	return ims.WriteYAML(ctx, k.rw, k.item, 0600)
+}
+
+func (k *keychainObjFS) Get(ctx context.Context, path string) ([]byte, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	ims, err := k.readIMS(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ki, ok := ims.GetOwned("", path)
+	if !ok {
+		return nil, fs.ErrNotExist
+	}
+	tok := ki.Token()
+	defer tok.Clear()
+	return bytes.Clone(tok.Value()), nil
+}
+
+func (k *keychainObjFS) Put(ctx context.Context, path string, _ fs.FileMode, data []byte) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	ims, err := k.readIMS(ctx)
+	if err != nil {
+		return err
+	}
+	ki := keys.NewInfo("", path, slices.Clone(data))
+	defer ki.Token().Clear()
+	ims.Add(ki)
+	return k.writeIMS(ctx, ims)
+}
+
+func (k *keychainObjFS) EnsurePrefix(_ context.Context, _ string, _ fs.FileMode) error {
+	return nil
+}
+
+func (k *keychainObjFS) Delete(ctx context.Context, path string) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	ims, err := k.readIMS(ctx)
+	if err != nil {
+		return err
+	}
+	if _, ok := ims.GetOwned("", path); !ok {
+		return fs.ErrNotExist
+	}
+	ims.Delete("", path)
+	return k.writeIMS(ctx, ims)
+}
+
+func (k *keychainObjFS) DeleteAll(ctx context.Context, prefix string) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	ims, err := k.readIMS(ctx)
+	if err != nil {
+		return err
+	}
+	for _, ki := range ims.Keys() {
+		if ki.User == "" && strings.HasPrefix(ki.ID, prefix) {
+			ims.Delete("", ki.ID)
+		}
+		ki.Token().Clear()
+	}
+	return k.writeIMS(ctx, ims)
 }
 
 func loadClientKeyStore(ctx context.Context, cfg Config) (context.Context, error) {
@@ -90,8 +201,27 @@ func resolveProviderConfig(ctx context.Context, cfg Config, user, provider strin
 	return pcfg, true
 }
 
-// newProviderManager returns an oauth2.Manager configured for provider alone,
-// along with the resolved provider configuration.
+type commandEnv struct {
+	cfg  Config
+	user string
+}
+
+func newCommandEnv(ctx context.Context, flagUser string) (context.Context, commandEnv, error) {
+	user, err := resolveUser(flagUser)
+	if err != nil {
+		return ctx, commandEnv{}, err
+	}
+	cfg, ok := cmdutil.ContextValue[Config](ctx)
+	if !ok {
+		cfg = Config{}
+	}
+	ctx, err = loadClientKeyStore(ctx, cfg)
+	if err != nil {
+		return ctx, commandEnv{}, err
+	}
+	return ctx, commandEnv{cfg: cfg, user: user}, nil
+}
+
 func newProviderManager(ctx context.Context, cfg Config, user, provider string) (*oauth2.Manager, oauth2.ProviderConfig, error) {
 	pcfg, ok := resolveProviderConfig(ctx, cfg, user, provider)
 	if !ok {
@@ -102,28 +232,8 @@ func newProviderManager(ctx context.Context, cfg Config, user, provider string) 
 		provider: pcfg,
 	}
 	mgr, err := oauth2.NewManager(ctx, singleCfg)
-	return mgr, pcfg, err
-}
-
-// commandEnv holds the state shared by the subcommands that access OAuth 2.0
-// providers and tokens.
-type commandEnv struct {
-	cfg  Config
-	user string
-}
-
-// newCommandEnv resolves the user that tokens are stored for, obtains the
-// configuration from ctx and loads the client key store from the configured
-// keychain items. The returned context carries the client key store.
-func newCommandEnv(ctx context.Context, flagUser string) (context.Context, commandEnv, error) {
-	user, err := resolveUser(flagUser)
 	if err != nil {
-		return ctx, commandEnv{}, err
+		return nil, oauth2.ProviderConfig{}, err
 	}
-	cfg := configFromContext(ctx)
-	ctx, err = loadClientKeyStore(ctx, cfg)
-	if err != nil {
-		return ctx, commandEnv{}, err
-	}
-	return ctx, commandEnv{cfg: cfg, user: user}, nil
+	return mgr, pcfg, nil
 }
