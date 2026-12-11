@@ -22,7 +22,3 @@ func withMacOSKeychainFS(ctx context.Context, _ plugin.Config) (context.Context,
 func linuxKeychainFactory(_ context.Context, _ ...any) (file.ReadWriteFileFS, error) {
 	return keyrings.New()
 }
-
-func formatKeychainError(err error) error {
-	return err
-}

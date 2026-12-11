@@ -28,3 +28,7 @@ code_review.md
 .mcp.json
 CLAUDE.md
 GEMINI.md
+
+# Built binary
+cmd/oauth2/oauth2
+/oauth2

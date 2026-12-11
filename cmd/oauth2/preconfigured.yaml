@@ -1,0 +1,109 @@
+# Preconfigured OAuth 2.0 presets for widely used providers.
+# Embedded into the oauth2 CLI and parsed before user configuration files.
+# User config files may reference these presets via `provider: <name>` under
+# `oauth2.providers` and override any field (such as client_key, scopes, or
+# endpoint_vars).
+oauth2:
+  presets:
+    amazon:
+      auth_url: https://www.amazon.com/ap/oa
+      token_url: https://api.amazon.com/auth/o2/token
+      pkce: true
+      scopes:
+        - profile
+    apple:
+      auth_url: https://appleid.apple.com/auth/authorize
+      token_url: https://appleid.apple.com/auth/token
+      auth_style: params
+      response_mode: form_post
+      pkce: true
+      client_secret_jwt:
+        audience: https://appleid.apple.com
+      scopes:
+        - name
+        - email
+    auth0:
+      auth_url: https://{domain}/authorize
+      token_url: https://{domain}/oauth/token
+      auth_style: params
+      pkce: true
+      scopes:
+        - openid
+        - profile
+        - email
+        - offline_access
+    dropbox:
+      auth_url: https://www.dropbox.com/oauth2/authorize
+      token_url: https://api.dropboxapi.com/oauth2/token
+      pkce: true
+      auth_params:
+        token_access_type: offline
+    github:
+      auth_url: https://github.com/login/oauth/authorize
+      token_url: https://github.com/login/oauth/access_token
+      pkce: true
+      scopes:
+        - read:user
+        - user:email
+    gitlab:
+      auth_url: https://gitlab.com/oauth/authorize
+      token_url: https://gitlab.com/oauth/token
+      pkce: true
+      scopes:
+        - read_user
+    google:
+      auth_url: https://accounts.google.com/o/oauth2/auth
+      token_url: https://oauth2.googleapis.com/token
+      auth_style: params
+      pkce: true
+      scopes:
+        - openid
+        - email
+        - profile
+      auth_params:
+        access_type: offline
+    microsoft:
+      auth_url: https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize
+      token_url: https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token
+      endpoint_vars:
+        tenant: common
+      pkce: true
+      scopes:
+        - openid
+        - profile
+        - email
+        - offline_access
+    microsoft-live:
+      auth_url: https://login.live.com/oauth20_authorize.srf
+      token_url: https://login.live.com/oauth20_token.srf
+      pkce: true
+      scopes:
+        - wl.basic
+        - wl.offline_access
+    okta:
+      auth_url: https://{domain}/oauth2/{authorization_server}/v1/authorize
+      token_url: https://{domain}/oauth2/{authorization_server}/v1/token
+      endpoint_vars:
+        authorization_server: default
+      pkce: true
+      scopes:
+        - openid
+        - profile
+        - email
+        - offline_access
+    schwab:
+      auth_url: https://api.schwabapi.com/v1/oauth/authorize
+      token_url: https://api.schwabapi.com/v1/oauth/token
+      auth_style: header
+      pkce: false
+    slack:
+      auth_url: https://slack.com/oauth/v2/authorize
+      token_url: https://slack.com/api/oauth.v2.access
+      pkce: true
+    spotify:
+      auth_url: https://accounts.spotify.com/authorize
+      token_url: https://accounts.spotify.com/api/token
+      auth_style: header
+      pkce: true
+      scopes:
+        - user-read-email

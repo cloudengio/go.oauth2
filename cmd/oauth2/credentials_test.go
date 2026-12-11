@@ -15,10 +15,10 @@ import (
 
 	"cloudeng.io/aws/awsconfig"
 	"cloudeng.io/aws/awssecretsfs"
+	awscmdutil "cloudeng.io/aws/cmdutil"
 	"cloudeng.io/cmdutil/keys"
 	"cloudeng.io/cmdutil/keys/keyscmd"
 	"cloudeng.io/file/localfs"
-	"cloudeng.io/macos/cmdutils"
 	"cloudeng.io/security/keys/keychain/keychaintestutil"
 	"cloudeng.io/webapp/webauth/oauth2"
 )
@@ -57,7 +57,8 @@ func TestCredentialsStore_JSONAndYAML(t *testing.T) {
 			name:       "json with client_id and client_secret",
 			file:       "google.json",
 			content:    `{"client_id": "gid-123", "client_secret": "gsec-456"}`,
-			wantSpec:   keys.KeySpec{User: "defaultuser", ID: "gid-123"},
+			extraFlags: []string{"--key-id=gid-key"},
+			wantSpec:   keys.KeySpec{User: "defaultuser", ID: "gid-key"},
 			wantID:     "gid-123",
 			wantSecret: "gsec-456",
 		},
@@ -85,7 +86,7 @@ func TestCredentialsStore_JSONAndYAML(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			p := keychaintestutil.New()
 			memFS := keychaintestutil.NewFS(p, true)
-			ctx := cmdutils.ContextWithReadWriteKeychainFS(context.Background(), memFS)
+			ctx := keyscmd.ContextWithReadWriteKeychainFS(context.Background(), memFS)
 
 			credPath := writeTestFile(t, tmp, tc.file, tc.content)
 			args := append([]string{"--keychain-item=oauth-creds", "credentials", "store"}, tc.extraFlags...)
@@ -126,7 +127,7 @@ func TestCredentialsStore_UpdateInPlace(t *testing.T) {
 	tmp := t.TempDir()
 	p := keychaintestutil.New()
 	memFS := keychaintestutil.NewFS(p, true)
-	ctx := cmdutils.ContextWithReadWriteKeychainFS(context.Background(), memFS)
+	ctx := keyscmd.ContextWithReadWriteKeychainFS(context.Background(), memFS)
 
 	v1 := writeTestFile(t, tmp, "creds1.json", `{"key_id": "app", "client_id": "id1", "client_secret": "sec1"}`)
 	v2 := writeTestFile(t, tmp, "creds2.json", `{"key_id": "app", "client_id": "id1", "client_secret": "sec2"}`)
@@ -160,9 +161,10 @@ func TestCredentialsStore_UpdateInPlace(t *testing.T) {
 
 func TestCredentialsStore_ValidationErrors(t *testing.T) {
 	tmp := t.TempDir()
+	t.Chdir(tmp)
 	p := keychaintestutil.New()
 	memFS := keychaintestutil.NewFS(p, true)
-	ctx := cmdutils.ContextWithReadWriteKeychainFS(context.Background(), memFS)
+	ctx := keyscmd.ContextWithReadWriteKeychainFS(context.Background(), memFS)
 
 	tests := []struct {
 		name    string
@@ -199,17 +201,24 @@ func TestCredentialsStore_ValidationErrors(t *testing.T) {
 		},
 		{
 			name:    "missing client_id rejected",
-			args:    []string{"--keychain-item=kc", "credentials", "store"},
+			args:    []string{"--keychain-item=kc", "credentials", "store", "--key-id=k"},
 			file:    "empty_id.json",
 			content: `{"client_secret": "only-secret"}`,
 			wantErr: "client_id is required",
 		},
 		{
+			name:    "missing key_id rejected",
+			args:    []string{"--keychain-item=kc", "credentials", "store"},
+			file:    "missing_key_id.json",
+			content: `{"client_id": "a", "client_secret": "b"}`,
+			wantErr: "key_id is required",
+		},
+		{
 			name:    "missing keychain item rejected",
-			args:    []string{"credentials", "store"},
+			args:    []string{"credentials", "store", "--key-id=k"},
 			file:    "valid.json",
 			content: `{"client_id": "a", "client_secret": "b"}`,
-			wantErr: "no keychain item specified",
+			wantErr: "no keychain item to write to",
 		},
 	}
 
@@ -233,11 +242,12 @@ func TestCredentialsStore_ValidationErrors(t *testing.T) {
 func TestConfigAndFileBackendEndToEnd(t *testing.T) {
 	t.Setenv("USER", "defaultuser")
 	tmp := t.TempDir()
+	t.Chdir(tmp)
 	storeDir := filepath.Join(tmp, "keystore")
-	cfgPath := writeTestFile(t, tmp, "config.yaml",
-		"keychain:\n  backend: file\n  item: my-oauth.yaml\n  file:\n    dir: "+storeDir+"\n")
+	cfgPath := writeTestFile(t, tmp, "myconfig.yaml",
+		"keychain:\n  backend: file\n  items: [my-oauth.yaml]\n  file:\n    dir: "+storeDir+"\n")
 	credPath := writeTestFile(t, tmp, "client.yaml",
-		"client_id: cfg-client\nclient_secret: cfg-secret\n")
+		"key_id: cfg-key\nclient_id: cfg-client\nclient_secret: cfg-secret\n")
 
 	ctx := context.Background()
 
@@ -246,7 +256,7 @@ func TestConfigAndFileBackendEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("config show failed: %v", err)
 	}
-	if !strings.Contains(showOut, "backend: file") || !strings.Contains(showOut, "item: my-oauth.yaml") {
+	if !strings.Contains(showOut, "backend: file") || !strings.Contains(showOut, "my-oauth.yaml") {
 		t.Errorf("unexpected config show output:\n%s", showOut)
 	}
 
@@ -266,7 +276,7 @@ func TestConfigAndFileBackendEndToEnd(t *testing.T) {
 
 	// Verify the file was written under storeDir/my-oauth.yaml and can be read back.
 	kr := keyscmd.NewKeyReader(localfs.New())
-	ki, err := kr.GetKey(ctx, filepath.Join(storeDir, "my-oauth.yaml"), keys.KeySpec{User: "defaultuser", ID: "cfg-client"})
+	ki, err := kr.GetKey(ctx, filepath.Join(storeDir, "my-oauth.yaml"), keys.KeySpec{User: "defaultuser", ID: "cfg-key"})
 	if err != nil {
 		t.Fatalf("GetKey from file backend failed: %v", err)
 	}
@@ -293,7 +303,7 @@ func TestConfigAndFileBackendEndToEnd(t *testing.T) {
 func TestAWSSecretsConfigAndRegistry(t *testing.T) {
 	tmp := t.TempDir()
 	cfgPath := writeTestFile(t, tmp, "aws.yaml",
-		"keychain:\n  backend: aws-secrets\n  item: my/oauth/secret\n  aws:\n    aws_region: us-west-2\n")
+		"keychain:\n  backend: aws-secrets\n  items: [my/oauth/secret]\n  aws:\n    aws_region: us-west-2\n")
 
 	ctx := context.Background()
 	showOut, err := runCLI(ctx, t, "--config="+cfgPath, "config", "show")
@@ -309,12 +319,7 @@ func TestAWSSecretsConfigAndRegistry(t *testing.T) {
 	t.Setenv("AWS_CONFIG_FILE", filepath.Join(tmp, "nonexistent-aws-config"))
 	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(tmp, "nonexistent-aws-creds"))
 
-	reg := newKeychainRegistry()
-	fn := reg.Get("aws-secrets")
-	if fn == nil {
-		t.Fatal("expected aws-secrets factory to be registered")
-	}
-	fs, err := fn(ctx, awsconfig.AWSConfig{AWSRegion: "us-west-2"}, awssecretsfs.WithAllowCreation(true))
+	fs, err := keyscmd.NewKeychain(ctx, awscmdutil.KeychainName, awsconfig.AWSConfig{AWSRegion: "us-west-2"}, awssecretsfs.WithAllowCreation(true))
 	if err != nil {
 		t.Fatalf("aws-secrets factory failed: %v", err)
 	}
