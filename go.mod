@@ -15,7 +15,7 @@ require (
 )
 
 require (
-	cloudeng.io/algo v0.0.0-20261213005701-54057fd3561a // indirect
+	cloudeng.io/algo v0.0.0-20261211214813-2996018581fd // indirect
 	cloudeng.io/encoding v0.0.0-20261213005701-54057fd3561a // indirect
 	cloudeng.io/errors v0.0.14-0.20261211200254-402a023bdfa8 // indirect
 	cloudeng.io/net v0.0.0-20261213005701-54057fd3561a // indirect

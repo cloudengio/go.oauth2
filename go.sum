@@ -1,5 +1,5 @@
-cloudeng.io/algo v0.0.0-20261213005701-54057fd3561a h1:VNyQUg722D8HmXqPudElCukhGuLTpXNKotGl661vZxU=
-cloudeng.io/algo v0.0.0-20261213005701-54057fd3561a/go.mod h1:N09rv/FG6DMPz5phIlsWmn8oEr9QM28pVGgqXJg8nxs=
+cloudeng.io/algo v0.0.0-20261211214813-2996018581fd h1:8f4b2mL79kZVLrJiOzp1ZxfFhps0p8b9Qvixr74fPVY=
+cloudeng.io/algo v0.0.0-20261211214813-2996018581fd/go.mod h1:N09rv/FG6DMPz5phIlsWmn8oEr9QM28pVGgqXJg8nxs=
 cloudeng.io/aws v0.0.0-20261213174708-6377a556e96f h1:q85RV25P+ueE+fZu+BoXgzXd9KxAqa2uslR8Oj8Ts44=
 cloudeng.io/aws v0.0.0-20261213174708-6377a556e96f/go.mod h1:zGWeoZ6V0G5ml2sfloH37A8qDDdI3vaKpvzEoO6EpTE=
 cloudeng.io/cicd v0.0.0-20261211214813-2996018581fd h1:VU+tyYy8gP4vDmWCpaWnfSeZH6jAFxLG14DIbf5u8SU=
