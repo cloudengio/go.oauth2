@@ -398,4 +398,11 @@ oauth2:
 	if !strings.HasPrefix(finalURL, "http://127.0.0.1:") || !strings.HasSuffix(finalURL, "/done") {
 		t.Errorf("expected final landing URL to be http://127.0.0.1:.../done, got %q", finalURL)
 	}
+
+	// Verify serveBlankFavicon returns a valid 1x1 GIF.
+	rec := httptest.NewRecorder()
+	serveBlankFavicon(rec, httptest.NewRequest(http.MethodGet, "/favicon.ico", nil))
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/gif" || !bytes.HasPrefix(rec.Body.Bytes(), []byte("GIF89a")) {
+		t.Errorf("unexpected favicon response: code=%d type=%q len=%d", rec.Code, rec.Header().Get("Content-Type"), rec.Body.Len())
+	}
 }
