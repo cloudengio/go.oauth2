@@ -200,6 +200,7 @@ func (c LoginCommand) serveAndWait(ctx context.Context, ln net.Listener, callbac
 	outcomeCh := make(chan callbackOutcome, 1)
 	mux := http.NewServeMux()
 	mux.HandleFunc(callbackPath, newCallbackHandler(mgr, sess, doneURL, outcomeCh))
+	mux.HandleFunc("/favicon.ico", serveBlankFavicon)
 
 	srv := &http.Server{
 		Handler:           mux,
@@ -267,6 +268,7 @@ func startHTTPLandingServer(ctx context.Context) (string, chan struct{}, func(),
 		writeSuccessHTML(w)
 		closeOnce.Do(func() { close(doneCh) })
 	})
+	mux.HandleFunc("/favicon.ico", serveBlankFavicon)
 	srv := &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -281,6 +283,22 @@ func startHTTPLandingServer(ctx context.Context) (string, chan struct{}, func(),
 		_ = ln.Close()
 	}
 	return fmt.Sprintf("http://%s/done", ln.Addr().String()), doneCh, cleanup, nil
+}
+
+// 1x1 transparent GIF.
+var blankGIF = []byte{
+	0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00,
+	0x01, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0xff, 0xff, 0xff, 0x21, 0xf9, 0x04, 0x01, 0x00,
+	0x00, 0x00, 0x00, 0x2c, 0x00, 0x00, 0x00, 0x00,
+	0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x44,
+	0x01, 0x00, 0x3b,
+}
+
+func serveBlankFavicon(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "image/gif")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(blankGIF)
 }
 
 func formatExpiry(t time.Time) string {
