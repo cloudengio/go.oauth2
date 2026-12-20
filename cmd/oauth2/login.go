@@ -213,11 +213,7 @@ func (c LoginCommand) serveAndWait(ctx context.Context, ln net.Listener, callbac
 		}
 		close(serveErrCh)
 	}()
-	defer func() {
-		shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(shutCtx)
-	}()
+	defer shutdownServer(ctx, srv)
 
 	fmt.Fprintf(orStdout(c.Out), "Open the following URL in your browser to authenticate (%s):\n%s\n", provider, authURL)
 	if !fl.NoBrowser {
@@ -277,12 +273,16 @@ func startHTTPLandingServer(ctx context.Context) (string, chan struct{}, func(),
 		_ = srv.Serve(ln)
 	}()
 	cleanup := func() {
-		shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(shutCtx)
+		shutdownServer(ctx, srv)
 		_ = ln.Close()
 	}
 	return fmt.Sprintf("http://%s/done", ln.Addr().String()), doneCh, cleanup, nil
+}
+
+func shutdownServer(ctx context.Context, srv *http.Server) {
+	shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(shutCtx)
 }
 
 // 1x1 transparent GIF.
@@ -384,7 +384,7 @@ func callbackTLSConfig(ctx context.Context, fl *LoginFlags, listenAddr string) (
 	}
 	cacheDir, err := os.UserCacheDir()
 	if err != nil {
-		cacheDir = os.TempDir()
+		return nil, fmt.Errorf("failed to determine user cache directory for TLS keypair: %w", err)
 	}
 	cacheFile := filepath.Join(cacheDir, appDir, "localhost-tls.pem")
 	return webapp.TLSConfigUsingSelfSignedCert(ctx, localfs.New(), cacheFile,
