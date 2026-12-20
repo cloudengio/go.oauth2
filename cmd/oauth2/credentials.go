@@ -91,7 +91,6 @@ func (c CredentialsCommand) Store(ctx context.Context, values any, args []string
 		return err
 	}
 	defer creds.Clear()
-	defer creds.Clear()
 
 	user, err := resolveUser(fl.User)
 	if err != nil {
